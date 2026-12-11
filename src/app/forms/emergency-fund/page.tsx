@@ -3,6 +3,7 @@
 import React, {useEffect, useRef, useState} from "react";
 import {useLanguage} from "@/lib/i18n";
 import {formatNumber as formatAmount} from "@/lib/calc/finance";
+import {emergencyFundRange} from "@/lib/calc/emergency";
 import {CalcHeader, CalcProgress, CalcField, CalcOptions, CalcRing} from "@/components/calc";
 import {CalcBiodata, EMPTY_BIODATA} from "@/components/calc/biodata";
 import {emergencyAnswers, leadPayload, statsPayload, submit, type Biodata} from "@/lib/calc/submission";
@@ -127,16 +128,9 @@ const EmergencyFundForm = () => {
         const monthlyExpense: any = answers[4] ? Number(answers[4]) : null;
         const currentEmergencyFund = answers[5] ? Number(answers[5]) : null;
 
-        const isSandwichGeneration = totalDependents ? Number(totalDependents) > 0 : null;
-
         const totalKids = answers[100] ? Number(answers[100]) : 0;
         const totalPartnerIncome = answers[101] ? Number(answers[101]) : 0;
         const totalPartnerDependents = answers[102] ? Number(answers[102]) : 0;
-
-        const isPartnerSandwichGeneration = totalPartnerDependents && (totalPartnerDependents > 0);
-        const isHavingKids = totalKids && (totalKids > 0);
-
-        const totalMonthlyIncome = monthlyIncome + totalPartnerIncome;
 
         if (
             monthlyIncome === null
@@ -148,49 +142,17 @@ const EmergencyFundForm = () => {
             return;
         }
 
-        if (status === "single") {
-            if (isSandwichGeneration) {
-                // Single, sandwich generation
-                // setEmergencyFund(`Rp${formatNumber(monthlyExpense * 6)} - Rp${formatNumber(monthlyExpense * 12)}`)
-                setEmergencyFund(`Rp${formatNumber((Number(answers[1]) + Number(answers[101])) * 3)} - Rp${formatNumber((Number(answers[1]) + Number(answers[101])) * 6)}`)
-                setMinEmergencyFund((Number(answers[1]) + Number(answers[101])) * 3)
-            } else {
-                // Single, non-sandwich generation
-                // setEmergencyFund(`Rp${formatNumber(monthlyExpense * 3)} - Rp${formatNumber(monthlyExpense * 6)}`)
-                setEmergencyFund(`Rp${formatNumber(monthlyExpense * 3)} - Rp${formatNumber((Number(answers[1]) + Number(answers[101])) * 3)}`)
-                setMinEmergencyFund(monthlyExpense * 3)
-            }
-        }
-
-        if (status === "married") {
-            if (isHavingKids) {
-                // Nikah, sudah punya anak, sandwich generation (9x gaji bulanan - 12x gaji bulanan)
-                if (isSandwichGeneration || isPartnerSandwichGeneration) {
-                    // setEmergencyFund(`Rp${formatNumber(monthlyExpense * 18)} - Rp${formatNumber(monthlyExpense * 36)}`);
-                    setEmergencyFund(`Rp${formatNumber((Number(answers[1]) + Number(answers[101])) * 9)} - Rp${formatNumber((Number(answers[1]) + Number(answers[101])) * 12)}`);
-                    setMinEmergencyFund((Number(answers[1]) + Number(answers[101])) * 9)
-                }
-                // Nikah, sudah punya anak, non-sandwich generation (6x gaji bulanan - 9x gaji bulanan)
-                else {
-                    // setEmergencyFund(`Rp${formatNumber(monthlyExpense * 9)} - Rp${formatNumber(monthlyExpense * 12)}`);
-                    setEmergencyFund(`Rp${formatNumber((Number(answers[1]) + Number(answers[101])) * 6)} - Rp${formatNumber((Number(answers[1]) + Number(answers[101])) * 9)}`);
-                    setMinEmergencyFund((Number(answers[1]) + Number(answers[101])) * 6)
-                }
-            } else {
-                // Nikah, belum punya anak, sandwich generation (6x pengeluaran bulanan - 9x gaji bulanan)
-                if (isSandwichGeneration || isPartnerSandwichGeneration) {
-                    setEmergencyFund(`Rp${formatNumber(monthlyExpense * 6)} - Rp${formatNumber((Number(answers[1]) + Number(answers[101])) * 9)}`);
-                    // setEmergencyFund(`Rp${formatNumber(monthlyExpense * 12)} - Rp${formatNumber(monthlyExpense * 24)}`);
-                    setMinEmergencyFund(monthlyExpense * 6)
-                }
-                // Nikah, belum punya anak, non-sandwich generation (6x pengeluaran bulanan - 6x gaji bulanan)
-                else {
-                    // setEmergencyFund(`Rp${formatNumber(monthlyExpense * 6)} - Rp${formatNumber(monthlyExpense * 9)}`);
-                    setEmergencyFund(`Rp${formatNumber(monthlyExpense * 6)} - Rp${formatNumber((Number(answers[1]) + Number(answers[101])) * 6)}`);
-                    setMinEmergencyFund(monthlyExpense * 6)
-                }
-            }
-        }
+        const range = emergencyFundRange({
+            status,
+            income: monthlyIncome,
+            expense: monthlyExpense,
+            dependents: totalDependents,
+            kids: totalKids,
+            partnerIncome: totalPartnerIncome,
+            partnerDependents: totalPartnerDependents,
+        });
+        setEmergencyFund(`Rp${formatNumber(range.min)} - Rp${formatNumber(range.max)}`);
+        setMinEmergencyFund(range.min);
 
         setIsResultReady(true);
     }, [answers, emergencyFund, lang]);
