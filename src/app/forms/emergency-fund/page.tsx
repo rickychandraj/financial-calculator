@@ -5,7 +5,7 @@ import {useLanguage} from "@/lib/i18n";
 import {formatNumber as formatAmount} from "@/lib/calc/finance";
 import {emergencyFundRange} from "@/lib/calc/emergency";
 import {CalcHeader, CalcProgress, CalcField, CalcOptions, CalcRing} from "@/components/calc";
-import {CalcBiodata, EMPTY_BIODATA} from "@/components/calc/biodata";
+import {CalcBiodata} from "@/components/calc/biodata";
 import {emergencyAnswers, leadPayload, statsPayload, submit, type Biodata} from "@/lib/calc/submission";
 
 type CalcQuestion = {
@@ -23,9 +23,8 @@ const EmergencyFundForm = () => {
     const {t, lang} = useLanguage();
     const ef = t.emergencyFund;
     const [stepIndex, setStepIndex] = useState(0);
-    // Biodata is asked once, after the last question and before the result.
-    const [biodata, setBiodata] = useState<Biodata>(EMPTY_BIODATA);
-    const [biodataDone, setBiodataDone] = useState(false);
+    // Name from the optional details form under the result, used in the PDF title.
+    const [leadName, setLeadName] = useState("");
     const lastStats = useRef("");
     const resultRef = useRef<HTMLDivElement | null>(null);
     const [pdfBusy, setPdfBusy] = useState(false);
@@ -291,8 +290,7 @@ const EmergencyFundForm = () => {
     ];
     const totalSteps = steps.length;
     const atEnd = stepIndex >= totalSteps;
-    const showBiodata = atEnd && !biodataDone;
-    const isDone = atEnd && biodataDone;
+    const isDone = atEnd;
     const question = isDone ? null : steps[stepIndex];
     const isLastStep = stepIndex === totalSteps - 1;
     const canGoNext = !!question && !!answers[question.id];
@@ -321,23 +319,23 @@ const EmergencyFundForm = () => {
 
     // Anonymous statistics: sent once per set of answers when the questions are finished.
     useEffect(() => {
-        if (!showBiodata) return;
+        if (!atEnd) return;
         const payload = statsPayload(emergencyAnswers(answers), lang);
         const key = JSON.stringify(payload.answers);
         if (key === lastStats.current) return;
         lastStats.current = key;
         void submit(payload);
-    }, [showBiodata, answers, lang]);
+    }, [atEnd, answers, lang]);
 
     useEffect(() => {
         if (atEnd) window.scrollTo({top: 0});
-    }, [atEnd, biodataDone]);
+    }, [atEnd]);
 
-    // The result is shown even if saving fails or takes too long.
+    // Optional: the result is already on screen, this only stores the details.
     const handleBiodataSubmit = async (form: Biodata, website: string) => {
-        setBiodata(form);
-        await submit(leadPayload(emergencyAnswers(answers), lang, form, website));
-        setBiodataDone(true);
+        const ok = await submit(leadPayload(emergencyAnswers(answers), lang, form, website));
+        if (ok) setLeadName(form.name.trim());
+        return ok;
     };
 
     const downloadPdf = async () => {
@@ -363,7 +361,7 @@ const EmergencyFundForm = () => {
             pdf.setFont("helvetica", "normal");
             pdf.setFontSize(10);
             pdf.setTextColor(91, 97, 120);
-            pdf.text(`${ef.title} · ${biodata.name.trim()} · ${date}`, margin, 24);
+            pdf.text([ef.title, leadName, date].filter(Boolean).join(" · "), margin, 24);
 
             let w = pageW - margin * 2;
             let h = (canvas.height * w) / canvas.width;
@@ -392,16 +390,7 @@ const EmergencyFundForm = () => {
                     step={atEnd ? totalSteps : stepIndex + 1}
                     total={totalSteps}
                     done={atEnd}
-                    label={showBiodata ? t.calc.done : undefined}
                 />
-
-                {showBiodata && (
-                    <CalcBiodata
-                        initial={biodata}
-                        onSubmit={handleBiodataSubmit}
-                        onBack={() => setStepIndex(totalSteps - 1)}
-                    />
-                )}
 
                 {!atEnd && question && (
                     <div className="calc-qgrid">
@@ -542,6 +531,8 @@ const EmergencyFundForm = () => {
                             </button>
                             {pdfError && <p className="calc-pdf-error" role="alert">{t.calc.pdfFailed}</p>}
                         </div>
+
+                        <CalcBiodata onSubmit={handleBiodataSubmit}/>
                     </>
                 )}
             </main>
