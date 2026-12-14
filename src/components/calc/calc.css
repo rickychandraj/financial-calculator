@@ -366,3 +366,11 @@ button.calc-back { font: inherit; font-size: 14px; font-weight: 600; cursor: poi
 .calc-edu-note { margin: 0; font-size: 13px; font-style: italic; color: var(--muted); }
 .calc-edu-note b { font-weight: 500; }
 @media (max-width: 600px) { .calc-qextra-title { font-size: 24px; } }
+
+/* Optional details form under the result. */
+.calc-bio.calc-section { margin-top: 24px; display: flex; flex-direction: column; gap: 20px; }
+.calc-bio .calc-qtitle { font-size: clamp(26px, 3vw, 34px); }
+.calc-bio-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.calc-bio.calc-bio-sent { flex-direction: row; align-items: center; gap: 12px; }
+.calc-bio-sent p { margin: 0; color: var(--ink); }
+.calc-bio-sent svg { color: var(--brand); flex: none; }
