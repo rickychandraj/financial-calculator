@@ -19,17 +19,21 @@ export const EMPTY_BIODATA: Biodata = {
     marketing_consent: false,
 };
 
+type Copy = { purpose: string; titleStart: string; titleEm: string; text: string; notice: string; submit: string };
+
 type Props = {
     /** Resolves true when the details were stored. */
     onSubmit: (biodata: Biodata, website: string) => Promise<boolean>;
+    /** Replaces the default "optional tips" wording, e.g. when the form unlocks the full result. */
+    copy?: Partial<Copy>;
 };
 
 type TextKey = "name" | "email" | "whatsapp" | "age" | "occupation" | "city";
 
-/** Optional details form shown under the result. The result never waits for it. */
-export const CalcBiodata = ({ onSubmit }: Props) => {
+/** Details form. By default optional tips; with copy it can open the full result instead. */
+export const CalcBiodata = ({ onSubmit, copy }: Props) => {
     const { t } = useLanguage();
-    const b = t.biodata;
+    const b = { ...t.biodata, ...copy };
     const [form, setForm] = useState<Biodata>(EMPTY_BIODATA);
     const [errors, setErrors] = useState<BiodataErrors>({});
     const [website, setWebsite] = useState("");

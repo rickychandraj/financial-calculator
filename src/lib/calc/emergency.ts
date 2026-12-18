@@ -32,7 +32,8 @@ export function emergencyFundRange(input: EmergencyInput): { min: number; max: n
             : { min: income * 6, max: income * 9 };
     }
 
+    // Married without kids, supporting others: 6x to 9x income (slide D, approved 2026-12-18).
     return supportsOthers
-        ? { min: expense * 6, max: income * 9 }
+        ? { min: income * 6, max: income * 9 }
         : { min: expense * 6, max: income * 6 };
 }

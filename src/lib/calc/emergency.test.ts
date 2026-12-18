@@ -14,7 +14,7 @@ test("married: unchanged rules, partner income counted", () => {
     assert.deepEqual(emergencyFundRange({ ...married, dependents: 1, kids: 2 }), { min: 162_000_000, max: 216_000_000 });
     assert.deepEqual(emergencyFundRange({ ...married, dependents: 0, kids: 2, partnerDependents: 1 }), { min: 162_000_000, max: 216_000_000 });
     assert.deepEqual(emergencyFundRange({ ...married, dependents: 0, kids: 2 }), { min: 108_000_000, max: 162_000_000 });
-    assert.deepEqual(emergencyFundRange({ ...married, dependents: 1, kids: 0 }), { min: 30_000_000, max: 162_000_000 });
+    assert.deepEqual(emergencyFundRange({ ...married, dependents: 1, kids: 0 }), { min: 108_000_000, max: 162_000_000 });
     assert.deepEqual(emergencyFundRange({ ...married, dependents: 0, kids: 0 }), { min: 30_000_000, max: 108_000_000 });
 });
 
@@ -22,7 +22,7 @@ for (const status of ["divorced", "widowed"] as const) {
     test(`${status}: follows the married rules on own income only`, () => {
         assert.deepEqual(emergencyFundRange({ ...base, status, dependents: 1, kids: 2 }), { min: 90_000_000, max: 120_000_000 });
         assert.deepEqual(emergencyFundRange({ ...base, status, dependents: 0, kids: 2 }), { min: 60_000_000, max: 90_000_000 });
-        assert.deepEqual(emergencyFundRange({ ...base, status, dependents: 1, kids: 0 }), { min: 30_000_000, max: 90_000_000 });
+        assert.deepEqual(emergencyFundRange({ ...base, status, dependents: 1, kids: 0 }), { min: 60_000_000, max: 90_000_000 });
         assert.deepEqual(emergencyFundRange({ ...base, status, dependents: 0, kids: 0 }), { min: 30_000_000, max: 60_000_000 });
     });
 

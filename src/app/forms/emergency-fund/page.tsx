@@ -7,6 +7,7 @@ import {emergencyFundRange} from "@/lib/calc/emergency";
 import {CalcHeader, CalcProgress, CalcField, CalcOptions, CalcRing} from "@/components/calc";
 import {CalcBiodata} from "@/components/calc/biodata";
 import {emergencyAnswers, leadPayload, statsPayload, submit, type Biodata} from "@/lib/calc/submission";
+import {downloadResultPdf} from "@/lib/calc/pdf";
 
 type CalcQuestion = {
     id: number;
@@ -217,7 +218,9 @@ const EmergencyFundForm = () => {
         const totalPartnerIncome = answers[101] ? Number(answers[101]) : 0;
         const totalPartnerDependents = answers[102] ? Number(answers[102]) : 0;
 
-        const isPartnerSandwichGeneration = totalPartnerDependents && (totalPartnerDependents > 0);
+        const isPartnerSandwichGeneration = status === "married" && totalPartnerDependents > 0;
+        // Same rule as emergencyFundRange: a married couple counts as sandwich if either partner supports others.
+        const isHouseholdSandwich = isSandwichGeneration || isPartnerSandwichGeneration;
         const isHavingKids = totalKids && (totalKids > 0);
 
         const totalMonthlyIncome = monthlyIncome + totalPartnerIncome;
@@ -241,7 +244,7 @@ const EmergencyFundForm = () => {
             }
         } else {
             if (isHavingKids) {
-                if (isSandwichGeneration) {
+                if (isHouseholdSandwich) {
                     descriptionTemp = ef.advice.kidsDependents
                     if (monthlyIncome < monthlyExpense) {
                         additionalDescription = ef.advice.raiseIncome
@@ -253,7 +256,7 @@ const EmergencyFundForm = () => {
                     }
                 }
             } else {
-                if (isSandwichGeneration) {
+                if (isHouseholdSandwich) {
                     descriptionTemp = ef.advice.noKidsDependents
                     if (monthlyIncome < monthlyExpense) {
                         additionalDescription = ef.advice.raiseIncome
@@ -331,7 +334,7 @@ const EmergencyFundForm = () => {
         if (atEnd) window.scrollTo({top: 0});
     }, [atEnd]);
 
-    // Optional: the result is already on screen, this only stores the details.
+    // Sending the details opens the full plan (summary, saving target and PDF).
     const handleBiodataSubmit = async (form: Biodata, website: string) => {
         const ok = await submit(leadPayload(emergencyAnswers(answers), lang, form, website));
         if (ok) setLeadName(form.name.trim());
@@ -344,42 +347,25 @@ const EmergencyFundForm = () => {
         setPdfBusy(true);
         setPdfError(false);
         try {
-            const [{default: html2canvas}, {jsPDF}] = await Promise.all([import("html2canvas"), import("jspdf")]);
-            // Draw the result at desktop width so the PDF looks the same on every device.
-            const canvas = await html2canvas(el, {scale: 2, backgroundColor: "#f7f7f9", windowWidth: 1200, logging: false});
-            const pdf = new jsPDF({unit: "mm", format: "a4"});
-            const pageW = pdf.internal.pageSize.getWidth();
-            const pageH = pdf.internal.pageSize.getHeight();
-            const margin = 12;
-            const top = 32;
-            const date = new Date().toLocaleDateString(lang === "id" ? "id-ID" : "en-GB", {day: "numeric", month: "long", year: "numeric"});
-
-            pdf.setFont("helvetica", "bold");
-            pdf.setFontSize(15);
-            pdf.setTextColor(13, 27, 62);
-            pdf.text("Mama BerUANG", margin, 17);
-            pdf.setFont("helvetica", "normal");
-            pdf.setFontSize(10);
-            pdf.setTextColor(91, 97, 120);
-            pdf.text([ef.title, leadName, date].filter(Boolean).join(" · "), margin, 24);
-
-            let w = pageW - margin * 2;
-            let h = (canvas.height * w) / canvas.width;
-            const maxH = pageH - top - 16;
-            if (h > maxH) {
-                w = (w * maxH) / h;
-                h = maxH;
-            }
-            pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", (pageW - w) / 2, top, w, h);
-            pdf.setFontSize(9);
-            pdf.text("calculator.mamaberuang.com", margin, pageH - 8);
-            pdf.save(lang === "id" ? "dana-darurat-mama-beruang.pdf" : "emergency-fund-mama-beruang.pdf");
+            await downloadResultPdf({
+                element: el,
+                title: ef.title,
+                name: leadName,
+                lang,
+                filename: lang === "id" ? "dana-darurat-mama-beruang.pdf" : "emergency-fund-mama-beruang.pdf",
+            });
         } catch {
             setPdfError(true);
         } finally {
             setPdfBusy(false);
         }
     };
+
+    // The range and the advice are always shown; the full plan opens once the form is sent.
+    const unlocked = leadName !== "";
+    const gapNow = Math.max(minEmergencyFund - savedNow, 0);
+    // Monthly saving target, rounded up to the next Rp1.000.
+    const perMonth = (months: number) => Math.ceil(gapNow / months / 1000) * 1000;
 
     return (
         <div className="home-page calc-page">
@@ -472,7 +458,7 @@ const EmergencyFundForm = () => {
                                 <span className="calc-hero-label">{ef.result.need}</span>
                                 <h1 className="home-serif calc-hero-big">{emergencyFund}</h1>
                             </div>
-                            {minEmergencyFund > 0 && (
+                            {unlocked && minEmergencyFund > 0 && (
                                 <CalcRing
                                     ratio={savedNow / minEmergencyFund}
                                     title={t.calc.alreadySaved}
@@ -487,6 +473,7 @@ const EmergencyFundForm = () => {
                                 <h2 className="home-serif">{ef.result.description}</h2>
                                 {isResultReady && calculateResults().description}
                             </section>
+                            {unlocked && (
                             <section className="calc-glass calc-section">
                                 <h2 className="home-serif">{ef.result.summary}</h2>
                                 <div>
@@ -510,18 +497,43 @@ const EmergencyFundForm = () => {
                                     </div>
                                 </div>
                             </section>
+                            )}
+                            {unlocked && (
+                                <section className="calc-glass calc-section">
+                                    <h2 className="home-serif">{ef.plan.title}</h2>
+                                    {gapNow > 0 ? (
+                                        <div>
+                                            <p>{ef.plan.intro}</p>
+                                            <div className="calc-row">
+                                                <span>{ef.plan.sixMonths}</span>
+                                                <strong>{`Rp${formatNumber(perMonth(6))}${ef.plan.perMonth}`}</strong>
+                                            </div>
+                                            <div className="calc-row">
+                                                <span>{ef.plan.twelveMonths}</span>
+                                                <strong>{`Rp${formatNumber(perMonth(12))}${ef.plan.perMonth}`}</strong>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <p>{ef.plan.reached}</p>
+                                    )}
+                                </section>
+                            )}
                         </div>
                         </div>
 
+                        {!unlocked && <CalcBiodata onSubmit={handleBiodataSubmit} copy={ef.lock}/>}
+
                         <div className="calc-result-actions">
-                            <button
-                                type="button"
-                                className="calc-btn"
-                                disabled={pdfBusy}
-                                onClick={downloadPdf}
-                            >
-                                {pdfBusy ? t.calc.creatingPdf : t.calc.downloadPdf}
-                            </button>
+                            {unlocked && (
+                                <button
+                                    type="button"
+                                    className="calc-btn"
+                                    disabled={pdfBusy}
+                                    onClick={downloadPdf}
+                                >
+                                    {pdfBusy ? t.calc.creatingPdf : t.calc.downloadPdf}
+                                </button>
+                            )}
                             <button
                                 type="button"
                                 className="calc-btn-glass"
@@ -532,7 +544,6 @@ const EmergencyFundForm = () => {
                             {pdfError && <p className="calc-pdf-error" role="alert">{t.calc.pdfFailed}</p>}
                         </div>
 
-                        <CalcBiodata onSubmit={handleBiodataSubmit}/>
                     </>
                 )}
             </main>

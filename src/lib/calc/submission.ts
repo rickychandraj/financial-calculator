@@ -1,9 +1,9 @@
-// Sends Dana Darurat answers to the submit-calculator Edge Function.
+// Sends Dana Darurat answers and Couple Test results to the submit-calculator Edge Function.
 // The function turns money into ranges before anything is stored.
 
 export const SUBMIT_URL = "https://zynzbcbaobhrhmeckjrx.supabase.co/functions/v1/submit-calculator";
 // Must match PRIVACY_VERSION in submit-calculator and the date on /privacy.
-export const PRIVACY_VERSION = "2026-11-18";
+export const PRIVACY_VERSION = "2026-12-18";
 
 const TIMEOUT_MS = 8000;
 
@@ -94,26 +94,31 @@ export function statsPayload(answers: EmergencyAnswers, lang: "id" | "en") {
     return { type: "stats", calculator: "emergency_fund", lang, answers };
 }
 
-export function leadPayload(answers: EmergencyAnswers, lang: "id" | "en", b: Biodata, website: string) {
+function leadFields(b: Biodata) {
     return {
-        type: "lead",
-        calculator: "emergency_fund",
-        lang,
-        answers,
-        lead: {
-            name: b.name.trim(),
-            email: b.email.trim(),
-            whatsapp: whatsappNumber(b.whatsapp) ?? b.whatsapp,
-            age: Number(b.age),
-            gender: b.gender,
-            occupation: b.occupation.trim(),
-            city: b.city.trim(),
-            consent: b.consent,
-            marketing_consent: b.marketing_consent,
-            privacy_version: PRIVACY_VERSION,
-        },
-        website,
+        name: b.name.trim(),
+        email: b.email.trim(),
+        whatsapp: whatsappNumber(b.whatsapp) ?? b.whatsapp,
+        age: Number(b.age),
+        gender: b.gender,
+        occupation: b.occupation.trim(),
+        city: b.city.trim(),
+        consent: b.consent,
+        marketing_consent: b.marketing_consent,
+        privacy_version: PRIVACY_VERSION,
     };
+}
+
+export function leadPayload(answers: EmergencyAnswers, lang: "id" | "en", b: Biodata, website: string) {
+    return { type: "lead", calculator: "emergency_fund", lang, answers, lead: leadFields(b), website };
+}
+
+export const COUPLE_PERSONAS = ["Economizer", "Diligent", "Binger", "Orderly", "Can't Control Finance", "Planner", "Ups and Downs"] as const;
+export type CouplePersona = (typeof COUPLE_PERSONAS)[number];
+
+/** Couple test: only the personality type and the average score per type are sent, not each answer. */
+export function coupleLeadPayload(persona: CouplePersona, scores: Record<CouplePersona, number>, lang: "id" | "en", b: Biodata, website: string) {
+    return { type: "lead", calculator: "couple_test", lang, answers: { persona, scores }, lead: leadFields(b), website };
 }
 
 const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : undefined);
