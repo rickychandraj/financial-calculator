@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useEffect, useState } from "react";
+import React, { Suspense, useEffect, useRef, useState } from "react";
 import CalcQuestionFlow, { CalcResultShell } from "@/components/calc/question-flow";
 import { useLanguage } from "@/lib/i18n";
 import { useSearchParams } from "next/navigation";
@@ -8,13 +8,15 @@ import {
     DESCRIPTION,
     DESCRIPTION_EN,
     MAPPINGS,
-    REVERSE_MAPPINGS,
     SIMULATION_RESULT,
     CONFLICT_RESULT,
     SUGGESTION_RESULT,
     MOST_MATCH_MAPPINGS,
 } from "@/app/forms/couple-test/constants";
 import Link from "next/link";
+import { CalcBiodata } from "@/components/calc/biodata";
+import { coupleLeadPayload, submit, type Biodata, type CouplePersona } from "@/lib/calc/submission";
+import { downloadResultPdf } from "@/lib/calc/pdf";
 
 
 const CoupleTestForm = () => {
@@ -41,7 +43,15 @@ const CoupleTestForm = () => {
     ]
 
     const [currentStep, setCurrentStep] = useState(1);
-    const { lang } = useLanguage();
+    const { t, lang } = useLanguage();
+    // Set once the details form is sent; old ?code= links from Mayar still open their result.
+    const [formPersona, setFormPersona] = useState<string | null>(null);
+    const [leadName, setLeadName] = useState("");
+    const persona: string | null = resultQueryParam ? MAPPINGS[resultQueryParam] : formPersona;
+    const resultRef = useRef<HTMLDivElement | null>(null);
+    const matchRef = useRef<HTMLDivElement | null>(null);
+    const [pdfBusy, setPdfBusy] = useState(false);
+    const [pdfError, setPdfError] = useState(false);
     const L = (id: string, en: string) => (lang === "en" ? en : id);
     const [resultPersona, setResultPersona] = useState<any>(null);
     const [isResultReady, setIsResultReady] = useState(false);
@@ -572,6 +582,7 @@ const CoupleTestForm = () => {
     const calculateResults = () => {
         let financePersona = "";
         let maxTotalPoint = 0;
+        const scores = {} as Record<CouplePersona, number>;
 
         const economizerTotalPoint = Math.round((
             answers[10]
@@ -581,6 +592,7 @@ const CoupleTestForm = () => {
             + answers[25]
             + answers[33]
         ) / 6);
+        scores["Economizer"] = economizerTotalPoint;
         if (economizerTotalPoint > maxTotalPoint) {
             maxTotalPoint = economizerTotalPoint;
             financePersona = "Economizer";
@@ -593,6 +605,7 @@ const CoupleTestForm = () => {
             + answers[27]
             + answers[28]
         ) / 5);
+        scores["Diligent"] = diligentTotalPoint;
         if (diligentTotalPoint > maxTotalPoint) {
             maxTotalPoint = diligentTotalPoint;
             financePersona = "Diligent";
@@ -606,6 +619,7 @@ const CoupleTestForm = () => {
             + answers[30]
             + answers[32]
         ) / 6);
+        scores["Binger"] = bingerTotalPoint;
         if (bingerTotalPoint > maxTotalPoint) {
             maxTotalPoint = bingerTotalPoint;
             financePersona = "Binger";
@@ -618,6 +632,7 @@ const CoupleTestForm = () => {
             + answers[35]
             + answers[36]
         ) / 5);
+        scores["Orderly"] = orderlyTotalPoint;
         if (orderlyTotalPoint > maxTotalPoint) {
             maxTotalPoint = orderlyTotalPoint;
             financePersona = "Orderly";
@@ -629,6 +644,7 @@ const CoupleTestForm = () => {
             + answers[8]
             + answers[21]
         ) / 4);
+        scores["Can't Control Finance"] = cantControlFinanceTotalPoint;
         if (cantControlFinanceTotalPoint > maxTotalPoint) {
             maxTotalPoint = cantControlFinanceTotalPoint;
             financePersona = "Can't Control Finance"
@@ -641,6 +657,7 @@ const CoupleTestForm = () => {
             + answers[12]
             + answers[31]
         ) / 5);
+        scores["Planner"] = plannerTotalPoint;
         if (plannerTotalPoint > maxTotalPoint) {
             maxTotalPoint = plannerTotalPoint;
             financePersona = "Planner";
@@ -653,6 +670,7 @@ const CoupleTestForm = () => {
             + answers[26]
             + answers[34]
         ) / 5);
+        scores["Ups and Downs"] = upsAndDownsTotalPoint;
         if (upsAndDownsTotalPoint > maxTotalPoint) {
             maxTotalPoint = upsAndDownsTotalPoint;
             financePersona = "Ups and Downs";
@@ -661,6 +679,7 @@ const CoupleTestForm = () => {
         return {
             maxTotalPoint,
             financePersona,
+            scores,
         }
     }
 
@@ -686,10 +705,44 @@ const CoupleTestForm = () => {
         setPartnerPersonality(value);
     }
 
+    // The result opens only once the details are stored.
+    const handleBiodataSubmit = async (form: Biodata, website: string) => {
+        const { financePersona, scores } = calculateResults();
+        const ok = await submit(coupleLeadPayload(financePersona as CouplePersona, scores, lang, form, website));
+        if (ok) {
+            setLeadName(form.name.trim());
+            setFormPersona(financePersona);
+            window.scrollTo({ top: 0 });
+        }
+        return ok;
+    };
+
+    const downloadPdf = async (el: HTMLElement | null, title: string, filename: string) => {
+        if (!el || pdfBusy) return;
+        setPdfBusy(true);
+        setPdfError(false);
+        try {
+            await downloadResultPdf({ element: el, title, name: leadName, lang, filename });
+        } catch {
+            setPdfError(true);
+        } finally {
+            setPdfBusy(false);
+        }
+    };
+
+    const pdfButton = (el: () => HTMLElement | null, title: string, filename: string) => (
+        <div className="calc-result-actions">
+            <button type="button" className="calc-btn" disabled={pdfBusy} onClick={() => downloadPdf(el(), title, filename)}>
+                {pdfBusy ? t.calc.creatingPdf : t.calc.downloadPdf}
+            </button>
+            {pdfError && <p className="calc-pdf-error" role="alert">{t.calc.pdfFailed}</p>}
+        </div>
+    );
+
 
     return (
         <div>
-            {currentStep <= totalSteps && !resultQueryParam && (
+            {currentStep <= totalSteps && !persona && (
                 <CalcQuestionFlow
                     href={"/"}
                     title={L("Tes Kecocokan Pasangan", "Couple Compatibility Test")}
@@ -705,38 +758,37 @@ const CoupleTestForm = () => {
                 />
             )}
 
-            {currentStep > totalSteps && (
+            {currentStep > totalSteps && !persona && (
                 <CalcResultShell href={"/"} title={L("Tes Kecocokan Pasangan", "Couple Compatibility Test")} totalSteps={totalSteps}>
-                    <div className="p-5">
-                        {isResultReady && (() => {
-                            const results = calculateResults();
-                            return (
-                                <>
-                                    {/*Overlay with CTA*/}
-                                    <div className="absolute inset-0 bg-black/60 backdrop-blur-md backdrop-brightness-50 flex flex-col items-center justify-center bg-black/50 rounded-2xl">
-                                        <p className="text-center text-white text-md mb-6 px-4">
-                                            {L("Kamu harus mengisi beberapa data terlebih dahulu untuk melihat hasil lengkap tes ini", "Fill in a few details first to see the full result of this test")}
-                                        </p>
-                                        <a
-                                            href={`https://mamaberuang.myr.id/lp/couple-test-${REVERSE_MAPPINGS[results.financePersona]}/`}
-                                            className="bg-[#A51246] text-white px-8 py-3 rounded-lg font-semibold hover:bg-[#8A0F3D] transition-colors"
-                                        >
-                                            {L("Lihat hasil lengkap", "See Full Result")}
-                                        </a>
-                                    </div>
-                                </>
-                            )
-                        })()}
-                    </div>
+                    {isResultReady && (
+                        <CalcBiodata
+                            onSubmit={handleBiodataSubmit}
+                            copy={{
+                                purpose: L("Hasil tes", "Test result"),
+                                titleStart: L("Lihat ", "See "),
+                                titleEm: L("hasil tesmu", "your result"),
+                                text: L(
+                                    "Isi data berikut untuk melihat tipe kepribadian finansialmu, tipe pasangan yang paling cocok, dan analisis kecocokan dengan pasanganmu. Hasilnya juga bisa kamu unduh dalam PDF.",
+                                    "Fill in your details to see your financial personality, the partner types you match best, and a compatibility analysis with your partner. You can also download the result as a PDF.",
+                                ),
+                                notice: L(
+                                    "Datamu disimpan dengan aman, tidak dibagikan ke pihak lain, dan dihapus otomatis setelah 24 bulan. Jawabanmu per pernyataan tidak disimpan.",
+                                    "Your details are stored securely, never shared with third parties, and deleted automatically after 24 months. Your answer to each statement is not stored.",
+                                ),
+                                submit: L("Lihat hasil tes", "See my result"),
+                            }}
+                        />
+                    )}
                 </CalcResultShell>
             )}
 
             {
-                resultQueryParam && !isCheckingMatchScore && (
+                persona && !isCheckingMatchScore && (
                     <>
                         <CalcResultShell href={"/"} title={L("Hasil Tes", "Test Result")} totalSteps={null}>
                             <div className="p-5">
                                 <div
+                                    ref={resultRef}
                                     className={`
                                         p-8 rounded-2xl bg-gradient-to-br
                                         transform
@@ -750,10 +802,10 @@ const CoupleTestForm = () => {
                                     <div className="bg-[#3A4356] rounded-lg p-4 mb-4">
                                         <div className="space-y-2">
                                             <div className="flex">
-                                                <span className="font-semibold">{L("Kepribadian finansial kamu adalah ", "Your financial personality is ")}<span className={"text-green-300 font-semibold"}>{MAPPINGS[resultQueryParam]}</span>!</span>
+                                                <span className="font-semibold">{L("Kepribadian finansial kamu adalah ", "Your financial personality is ")}<span className={"text-green-300 font-semibold"}>{persona}</span>!</span>
                                             </div>
                                             <div className="flex">
-                                                <span>{(lang === "en" ? DESCRIPTION_EN : DESCRIPTION)[MAPPINGS[resultQueryParam]]}</span>
+                                                <span>{(lang === "en" ? DESCRIPTION_EN : DESCRIPTION)[persona]}</span>
                                             </div>
                                         </div>
                                     </div>
@@ -763,10 +815,11 @@ const CoupleTestForm = () => {
                                             <div className="flex">
                                                 <span className="font-semibold">{L("Kamu paling cocok berpasangan dengan", "You are most compatible with")}</span>
                                             </div>
-                                            {MOST_MATCH_MAPPINGS[MAPPINGS[resultQueryParam]]}
+                                            {MOST_MATCH_MAPPINGS[persona]}
                                         </div>
                                     </div>
                                 </div>
+                                {pdfButton(() => resultRef.current, L("Tes Kecocokan Pasangan", "Couple Compatibility Test"), lang === "id" ? "tes-kecocokan-pasangan-mama-beruang.pdf" : "couple-test-mama-beruang.pdf")}
                                 <h2 className="text-xl font-semibold my-2 mt-12" style={{ color: "#12174F" }}>{L("Apa kepribadian pasangan kamu?", "What is your partner's personality?")}</h2>
                                 <p className="text-left text-black text-md mb-6 px-4">
                                     {lang === "en" ? <>Your partner needs to take this financial personality test separately. Share this link with your partner: <Link href={"https://calculator.mamaberuang.com/forms/couple-test"} className="text-blue-600 underline hover:text-blue-800">https://calculator.mamaberuang.com/forms/couple-test</Link>. Then choose your partner's financial personality result below</> : <>Pasangan kamu harus mengambil tes kepribadian keuangan ini secara terpisah, yuk bagikan link ini: <Link href={"https://calculator.mamaberuang.com/forms/couple-test"} className="text-blue-600 underline hover:text-blue-800">https://calculator.mamaberuang.com/forms/couple-test</Link> ke pasangan kamu. Kemudian, masukkan hasil tes kepribadian keuangan pasangan kamu di bawah ini</>}
@@ -813,6 +866,7 @@ const CoupleTestForm = () => {
                         <CalcResultShell href={"/"} title={L("Hasil Tes Kecocokan", "Compatibility Result")} totalSteps={totalSteps} onBack={() => setIsCheckingMatchScore(false)}>
                             <div className="p-5">
                                 <div
+                                    ref={matchRef}
                                     className={`
                                         p-8 rounded-2xl bg-gradient-to-br
                                         transform
@@ -826,10 +880,10 @@ const CoupleTestForm = () => {
                                     <div className="bg-[#3A4356] rounded-lg p-4 mb-4">
                                         <div className="space-y-2">
                                             <div className="flex">
-                                                <span className="font-semibold"><span className={"text-green-300 font-semibold"}>{MAPPINGS[resultQueryParam as string]}</span> x <span className={"text-green-300 font-semibold"}>{partnerPersonality}</span></span>
+                                                <span className="font-semibold"><span className={"text-green-300 font-semibold"}>{persona}</span> x <span className={"text-green-300 font-semibold"}>{partnerPersonality}</span></span>
                                             </div>
                                             <div className="flex">
-                                                <span>{L("Berikut simulasi dan analisis kecocokan ", "Here is the simulation and compatibility analysis for ")}<span className={"text-green-300 font-semibold"}>{MAPPINGS[resultQueryParam as string]}</span>{L(" jika berpasangan dengan ", " paired with ")}<span className={"text-green-300 font-semibold"}>{partnerPersonality}</span>:</span>
+                                                <span>{L("Berikut simulasi dan analisis kecocokan ", "Here is the simulation and compatibility analysis for ")}<span className={"text-green-300 font-semibold"}>{persona}</span>{L(" jika berpasangan dengan ", " paired with ")}<span className={"text-green-300 font-semibold"}>{partnerPersonality}</span>:</span>
                                             </div>
                                         </div>
                                     </div>
@@ -844,19 +898,19 @@ const CoupleTestForm = () => {
                                                 <span className="text-gray-300 font-bold">{L("Ekonomi dan gaya hidup", "Finances and Lifestyle")}</span>
                                             </div>
                                             <div className="flex">
-                                                <span className="text-white-400 font-semibold">{SIMULATION_RESULT[`${MAPPINGS[resultQueryParam as string]} x ${partnerPersonality}`]["lifestyle"]}</span>
+                                                <span className="text-white-400 font-semibold">{SIMULATION_RESULT[`${persona} x ${partnerPersonality}`]["lifestyle"]}</span>
                                             </div>
                                             <div className="flex pt-8">
                                                 <span className="text-gray-300 font-bold">{L("Pengelolaan keuangan", "Money Management")}</span>
                                             </div>
                                             <div className="flex">
-                                                <span className="text-white-400 font-semibold">{SIMULATION_RESULT[`${MAPPINGS[resultQueryParam as string]} x ${partnerPersonality}`]["moneyManagement"]}</span>
+                                                <span className="text-white-400 font-semibold">{SIMULATION_RESULT[`${persona} x ${partnerPersonality}`]["moneyManagement"]}</span>
                                             </div>
                                             <div className="flex pt-8">
                                                 <span className="text-gray-300 font-bold">{L("Target masa depan", "Future Goals")}</span>
                                             </div>
                                             <div className="flex">
-                                                <span className="text-white-400 font-semibold">{SIMULATION_RESULT[`${MAPPINGS[resultQueryParam as string]} x ${partnerPersonality}`]["futureTarget"]}</span>
+                                                <span className="text-white-400 font-semibold">{SIMULATION_RESULT[`${persona} x ${partnerPersonality}`]["futureTarget"]}</span>
                                             </div>
                                         </div>
                                     </div>
@@ -865,22 +919,22 @@ const CoupleTestForm = () => {
                                     <div className="bg-[#1E2432] rounded-lg p-4 mb-4">
                                         <div className="space-y-2">
                                             <div className="flex">
-                                                <span className="text-gray-300 font-bold">{CONFLICT_RESULT[`${MAPPINGS[resultQueryParam as string]} x ${partnerPersonality}`]["firstConflictTitle"]}</span>
+                                                <span className="text-gray-300 font-bold">{CONFLICT_RESULT[`${persona} x ${partnerPersonality}`]["firstConflictTitle"]}</span>
                                             </div>
                                             <div className="flex">
-                                                <span className="text-white-400 font-semibold">{CONFLICT_RESULT[`${MAPPINGS[resultQueryParam as string]} x ${partnerPersonality}`]["firstConflictDescription"]}</span>
+                                                <span className="text-white-400 font-semibold">{CONFLICT_RESULT[`${persona} x ${partnerPersonality}`]["firstConflictDescription"]}</span>
                                             </div>
                                             <div className="flex pt-8">
-                                                <span className="text-gray-300 font-bold">{CONFLICT_RESULT[`${MAPPINGS[resultQueryParam as string]} x ${partnerPersonality}`]["secondConflictTitle"]}</span>
+                                                <span className="text-gray-300 font-bold">{CONFLICT_RESULT[`${persona} x ${partnerPersonality}`]["secondConflictTitle"]}</span>
                                             </div>
                                             <div className="flex">
-                                                <span className="text-white-400 font-semibold">{CONFLICT_RESULT[`${MAPPINGS[resultQueryParam as string]} x ${partnerPersonality}`]["secondConflictDescription"]}</span>
+                                                <span className="text-white-400 font-semibold">{CONFLICT_RESULT[`${persona} x ${partnerPersonality}`]["secondConflictDescription"]}</span>
                                             </div>
                                             <div className="flex pt-8">
-                                                <span className="text-gray-300 font-bold">{CONFLICT_RESULT[`${MAPPINGS[resultQueryParam as string]} x ${partnerPersonality}`]["thirdConflictTitle"]}</span>
+                                                <span className="text-gray-300 font-bold">{CONFLICT_RESULT[`${persona} x ${partnerPersonality}`]["thirdConflictTitle"]}</span>
                                             </div>
                                             <div className="flex">
-                                                <span className="text-white-400 font-semibold">{CONFLICT_RESULT[`${MAPPINGS[resultQueryParam as string]} x ${partnerPersonality}`]["thirdConflictDescription"]}</span>
+                                                <span className="text-white-400 font-semibold">{CONFLICT_RESULT[`${persona} x ${partnerPersonality}`]["thirdConflictDescription"]}</span>
                                             </div>
                                         </div>
                                     </div>
@@ -888,7 +942,7 @@ const CoupleTestForm = () => {
                                     <h1 className="text-xl font-semibold mb-4 mt-8">{L("Saran", "Suggestions")}</h1>
                                     <div className="bg-[#1E2432] rounded-lg p-4 mb-4">
                                         <div className="space-y-2">
-                                            {SUGGESTION_RESULT[`${MAPPINGS[resultQueryParam as string]} x ${partnerPersonality}`].map((item, index) => (
+                                            {SUGGESTION_RESULT[`${persona} x ${partnerPersonality}`].map((item, index) => (
                                                 <div key={index}>
                                                     <div className="flex">
                                                         <span className="text-gray-300 font-bold">{item.title}</span>
@@ -901,6 +955,7 @@ const CoupleTestForm = () => {
                                         </div>
                                     </div>
                                 </div>
+                                {pdfButton(() => matchRef.current, L("Hasil Tes Kecocokan", "Compatibility Result"), lang === "id" ? "hasil-kecocokan-mama-beruang.pdf" : "compatibility-result-mama-beruang.pdf")}
                             </div>
                         </CalcResultShell>
                     </>
